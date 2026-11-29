@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Autosave — Lost Reply</title>
+  <link rel="stylesheet" href="../../core/styles.css">
+  <style>
+    /* ---- Draft visualiser ---- */
+    .draft-box {
+      font-family: var(--font);
+      font-size: 0.8rem;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 0.6rem 0.75rem;
+      min-height: 2.5rem;
+      color: var(--text-bright);
+      word-break: break-word;
+    }
+    .draft-box .rev-label {
+      font-size: 0.65rem;
+      color: var(--text-dim);
+      margin-bottom: 0.25rem;
+    }
+    .draft-box.stale { border-color: var(--c-broken); color: var(--c-broken); }
+    .draft-box.fresh { border-color: var(--c-fixed);  color: var(--c-fixed);  }
+
+    /* ---- Parameter inputs ---- */
+    .param-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      align-items: flex-end;
+      padding: 0.75rem 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 0.5rem;
+    }
+    .param-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+    .param-label {
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-dim);
+    }
+    .param-bar input[type="range"] {
+      font-family: var(--font);
+      font-size: 0.75rem;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      color: var(--text);
+    }
+    .param-range-row {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .param-range-val {
+      font-family: var(--font);
+      font-size: 0.75rem;
+      color: var(--text-bright);
+      min-width: 2ch;
+      text-align: right;
+    }
+
+    /* ---- Explorer panel ---- */
+    .explorer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: center;
+      padding: 0.6rem 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 0.5rem;
+      font-size: 0.78rem;
+    }
+    .explorer-bar .scan-summary { color: var(--text-dim); }
+    .explorer-bar .scan-summary strong { color: var(--text-bright); }
+    .explorer-bar .scan-summary .fail { color: var(--c-broken); font-weight: 700; }
+    .explorer-bar .scan-summary .pass { color: var(--c-fixed);  font-weight: 700; }
+
+    /* ---- Comparison table ---- */
+    .comparison { grid-column: 1 / -1; display: none; }
+    .comparison.visible { display: block; }
+    .cmp-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.75rem;
+    }
+    .cmp-table th, .cmp-table td {
+      padding: 0.35rem 0.6rem;
+      border: 1px solid var(--border);
+      text-align: left;
+    }
+    .cmp-table th {
+      background: var(--surface-2);
+      color: var(--text-dim);
+      font-weight: 600;
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .cmp-table td.val    { font-family: var(--font); color: var(--text-bright); }
+    .cmp-table td.broken { color: var(--c-broken); font-weight: 700; }
+    .cmp-table td.fixed  { color: var(--c-fixed);  font-weight: 700; }
+
+    /* ---- URL warning ---- */
+    .url-warning {
+      display: none;
+      font-size: 0.75rem;
+      color: var(--c-rejected);
+      background: rgba(240,160,64,0.08);
+      border: 1px solid rgba(240,160,64,0.3);
+      border-radius: var(--radius);
+      padding: 0.4rem 0.75rem;
+      margin-bottom: 0.5rem;
+    }
+    .url-warning.visible { display: block; }
+  </style>
+</head>
+<body>
+  <div class="app-wrapper">
+    <header>
+      <h1>Autosave</h1>
+      <span class="subtitle">Stale write · revision guard</span>
+      <a href="../../index.html" class="back-link">← Lost Reply</a>
+    </header>
+
+    <main>
+      <section id="boundary" class="boundary" aria-labelledby="boundary-title">
+        <h2 id="boundary-title">When does a saved draft disappear?</h2>
+        <p>Find two runs that differ by one input. See where they part ways.</p>
+        <button id="btn-boundary" class="primary">Find the breaking point</button>
+        <div id="boundary-result" aria-live="polite"></div>
+      </section>
+
+      <!-- URL-param warning -->
+      <div id="url-warning" class="url-warning" role="alert"></div>
+
+      <!-- Parameter inputs -->
+      <div class="param-bar" aria-label="Scenario parameters">
+        <div class="param-group">
+          <label class="param-label" for="p-olderDelay">Older write delay (rev-1 sent t=0)</label>
+          <div class="param-range-row">
+            <input type="range" id="p-olderDelay" min="0" max="25" step="1" value="25">
+            <span class="param-range-val" id="p-olderDelay-val">25</span>
+          </div>
+        </div>
+        <div class="param-group">
+          <label class="param-label" for="p-newerDelay">Newer write delay (rev-2 sent t=5)</label>
+          <div class="param-range-row">
+            <input type="range" id="p-newerDelay" min="0" max="25" step="1" value="5">
+            <span class="param-range-val" id="p-newerDelay-val">5</span>
+          </div>
+        </div>
+        <div style="font-size:0.72rem; color:var(--text-dim); align-self:flex-end; padding-bottom:0.1rem" id="arrival-preview"></div>
+      </div>
+
+      <!-- Explorer bar -->
+      <div class="explorer-bar">
+        <button id="btn-scan" class="primary">Find a failure</button>
+        <button id="btn-use-reproducer" disabled>Use this ↓</button>
+        <span id="scan-summary" class="scan-summary"></span>
+        <button id="btn-share" disabled style="margin-left:auto">Share / Export</button>
+      </div>
+
+      <!-- Sim controls -->
+      <div id="run" class="controls">
+        <button id="btn-broken" class="primary">Run broken</button>
+        <button id="btn-fixed"  class="secondary" disabled>Replay fixed</button>
+        <button id="btn-reset"  disabled>Reset</button>
+        <span id="outcome" class="outcome-badge hidden" aria-live="polite"></span>
+        <span class="kbd-hint">
+          <kbd>Space</kbd> run / replay &nbsp;
+          <kbd>R</kbd> reset &nbsp;
+          <kbd>F</kbd> scan
+        </span>
+      </div>
+
+      <div class="panels">
+        <!-- Client panel -->
+        <section class="panel" aria-label="Client state">
+          <h2>Client</h2>
+          <div class="client-state">
+            <div class="client-row">
+              <span class="client-label">Last sent revision</span>
+              <span class="client-value" id="cs-rev">—</span>
+            </div>
+            <div class="client-row">
+              <span class="client-label">Last sent content</span>
+              <span class="client-value" id="cs-content">—</span>
+            </div>
+            <div class="client-row">
+              <span class="client-label">rev-1 arrival</span>
+              <span class="client-value" id="cs-rev1-arrival">t=?</span>
+            </div>
+            <div class="client-row">
+              <span class="client-label">rev-2 arrival</span>
+              <span class="client-value" id="cs-rev2-arrival">t=?</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Server panel -->
+        <section class="panel" aria-label="Server state">
+          <h2>Server — stored draft</h2>
+          <div id="draft-display" class="draft-box">
+            <div class="rev-label" id="draft-rev-label">revision —</div>
+            <div id="draft-content">waiting…</div>
+          </div>
+          <div class="state-grid" style="margin-top:0.75rem">
+            <div class="state-row">
+              <span class="state-label">Current revision</span>
+              <span class="state-value" id="ss-rev">0</span>
+            </div>
+            <div class="state-row">
+              <span class="state-label">Writes applied</span>
+              <span class="state-value" id="ss-applied">0</span>
+            </div>
+            <div class="state-row">
+              <span class="state-label">Writes rejected</span>
+              <span class="state-value" id="ss-rejected">0</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Comparison table -->
+        <section class="panel comparison" id="comparison" aria-label="Run comparison">
+          <h2>Comparison</h2>
+          <table class="cmp-table">
+            <thead>
+              <tr><th>Metric</th><th>Broken</th><th>Fixed</th></tr>
+            </thead>
+            <tbody id="cmp-body"></tbody>
+          </table>
+        </section>
+
+        <!-- Timeline -->
+        <section class="panel timeline" aria-label="Event timeline" aria-live="polite">
+          <h2>Timeline</h2>
+          <ul class="timeline-list" id="timeline">
+            <li class="empty-state">Configure parameters above, then press <strong>Run broken</strong>.</li>
+          </ul>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="app.js"></script>
+  <script type="module">
+    import { adapter } from './adapter.js';
+    import { mountBoundary } from '../../core/boundary-ui.js';
+    mountBoundary(adapter, { axisNames: { olderDelay: 'Older write delay', newerDelay: 'Newer write delay' }, outcome: state => 'Revision ' + state.revision + ' · ' + state.content, rule: 'The newest draft should survive, even if an older write arrives last.' });
+  </script>
+</body>
+</html>

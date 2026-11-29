@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Run tests on file save",
+      "trigger": "PostFileSave",
+      "description": "Runs deterministic regression tests when Kiro saves JavaScript in this project.",
+      "matcher": "\\.js$",
+      "timeout": 30,
+      "action": {
+        "type": "command",
+        "command": "node --test tests/*.test.js"
+      }
+    }
+  ]
+}
