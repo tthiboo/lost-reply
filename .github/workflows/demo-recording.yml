@@ -1,0 +1,99 @@
+name: Record and verify the browser demo
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/demo-recording.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the project and install the recorder
+        run: |
+          node --test tests/*.test.js
+          npm install --prefix "$RUNNER_TEMP/demo" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/demo/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Record both apps and verify the key outcomes
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8111 --bind 127.0.0.1 > "$RUNNER_TEMP/server.log" 2>&1 &
+          export NODE_PATH="$RUNNER_TEMP/demo/node_modules"
+          node <<'JS'
+          const {chromium} = require('playwright');
+          const assert = require('node:assert/strict');
+          (async () => {
+            const base = 'http://127.0.0.1:8111';
+            const browser = await chromium.launch();
+            const viewport = {width:1280,height:720};
+            const context = await browser.newContext({viewport,recordVideo:{dir:'raw-video',size:viewport}});
+            const page = await context.newPage();
+            const video = page.video();
+            const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
+            await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+              const info = document.createElement('aside');
+              info.id = 'film-caption';
+              Object.assign(info.style,{position:'fixed',bottom:'16px',left:'50%',transform:'translateX(-50%)',width:'min(1000px, 92%)',zIndex:'9999',padding:'14px 22px',background:'#102229',color:'#e9fff8',border:'1px solid #55cfb6',borderRadius:'6px',font:'600 21px/1.35 system-ui',textAlign:'center',pointerEvents:'none'});
+              document.body.append(info);
+            }));
+            const caption = async (text, ms) => {
+              await page.locator('#film-caption').evaluate((el, text) => { el.textContent = text; }, text);
+              if (ms) await delay(ms);
+            };
+            const expect = async (selector, expected) => {
+              await page.waitForFunction(({selector,expected}) => document.querySelector(selector)?.textContent.includes(expected),{selector,expected});
+            };
+            await page.goto(base);
+            await caption('LOST REPLY  /  A working app can break with one tick of delay.',4200);
+            await page.getByRole('link',{name:'Start with Checkout'}).click();
+            await caption('One checkout. One late reply. Two orders in the database.',3800);
+            await page.getByRole('button',{name:'Find the breaking point'}).click();
+            await expect('#boundary-result','5 → 6');
+            await caption('The explorer finds a pair of runs separated by a one-tick change.',5500);
+            await page.locator('.boundary-fail a').click();
+            await caption('Open the failing case. The payment flow times out and retries.',1600);
+            await page.locator('#btn-broken').click();
+            await expect('#ss-count','2');
+            await expect('#cs-status','confirmed');
+            await page.locator('#ss-count').scrollIntoViewIfNeeded();
+            await caption('The buyer sees confirmation. The server has two orders.',5500);
+            await page.locator('#btn-fixed').click();
+            await expect('#outcome','PASS');
+            await expect('#ss-count','1');
+            await caption('Same timing, with an idempotency key. One order.',5100);
+            const dl = page.waitForEvent('download');
+            await page.locator('#btn-share').click();
+            const file = await dl;
+            const fixture = JSON.parse(require('node:fs').readFileSync(await file.path(),'utf8'));
+            assert.equal(fixture.outcome.orderCount,1);
+            await caption('Export the exact replay as JSON and verify it from the terminal.',4000);
+            await page.goto(base+'/apps/autosave/');
+            await caption('Same engine, different rule: the newest draft should survive.',3200);
+            await page.locator('#btn-boundary').click();
+            await expect('#boundary-result','5 → 6');
+            await caption('One tick makes the older write arrive last and overwrite the new one.',5100);
+            await page.locator('.boundary-fail a').click();
+            await page.locator('#btn-broken').click();
+            await expect('#outcome','FAIL');
+            await expect('#ss-rev','1');
+            await caption('The server has fallen back to revision 1.',4400);
+            await page.locator('#btn-fixed').click();
+            await expect('#outcome','PASS');
+            await expect('#ss-rev','2');
+            await caption('The revision guard keeps revision 2. The same timing is replayed.',4400);
+            await page.goto(base);
+            await caption('Created with Kiro IDE. Real bugfix spec, shared simulator, reproducible tests.',4400);
+            await caption('LOST REPLY  /  Skeleton Crew, Kiroween 2026',3400);
+            await context.close();
+            await video.saveAs('lost-reply-demo.webm');
+            await browser.close();
+          })().catch(error => { console.error(error); process.exit(1); });
+          JS
+          ffmpeg -hide_banner -loglevel error -i lost-reply-demo.webm -c:v libx264 -pix_fmt yuv420p -movflags +faststart Lost-Reply-Demo.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lost-Reply-Demo
+          path: Lost-Reply-Demo.mp4
