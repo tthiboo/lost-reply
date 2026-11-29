@@ -92,8 +92,7 @@ jobs:
             await browser.close();
           })().catch(error => { console.error(error); process.exit(1); });
           JS
-          ffmpeg -hide_banner -loglevel error -i lost-reply-demo.webm -c:v libx264 -pix_fmt yuv420p -movflags +faststart Lost-Reply-Demo.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: Lost-Reply-Demo
-          path: Lost-Reply-Demo.mp4
+          path: lost-reply-demo.webm
