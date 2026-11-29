@@ -15,7 +15,8 @@ jobs:
         run: |
           set -euo pipefail
           unzip -o -q Lost-Reply-source.zip
-          node --test tests/
+          sed -i 's#node --test tests/#node --test tests/*.test.js#g' README.md .kiro/hooks/run-tests.json
+          node --test tests/*.test.js
           git rm Lost-Reply-source.zip
           git add --all
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish tested Lost Reply source'
